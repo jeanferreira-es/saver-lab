@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { Avatar } from '@/components/avatar';
 import { Button, EmptyState } from '@/components/ui';
+import { ensureAvatar } from '@/lib/avatars';
 import { removeProfile, useProfiles, type ProfileEntry } from '@/lib/profiles';
 import { loginAvailable, logout, useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
@@ -16,6 +17,11 @@ export default function ProfilesScreen() {
   const profiles = useProfiles();
   const session = useSession();
   const [input, setInput] = useState('');
+
+  // Perfis sem foto (ou com a cópia antiga) buscam a deles, um por vez.
+  useEffect(() => {
+    profiles.forEach((p) => ensureAvatar(p.username));
+  }, [profiles]);
 
   function open(username: string) {
     router.push({ pathname: '/profile/[username]', params: { username } });
@@ -112,13 +118,7 @@ export default function ProfilesScreen() {
           accessibilityLabel={`Abrir perfil @${item.username}`}
           accessibilityHint="Toque e segure para remover"
         >
-          <View style={[styles.avatar, { backgroundColor: t.border }]}>
-            {item.avatar ? (
-              <Image source={{ uri: item.avatar }} style={StyleSheet.absoluteFill} contentFit="cover" />
-            ) : (
-              <Ionicons name="person" size={22} color={t.muted} />
-            )}
-          </View>
+          <Avatar uri={item.avatar} size={48} />
           <View style={{ flex: 1, gap: 2 }}>
             <Text numberOfLines={1} style={{ color: t.text, fontWeight: '600' }}>
               @{item.username}
@@ -154,5 +154,4 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  avatar: { width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
 });

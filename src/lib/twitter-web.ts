@@ -1,6 +1,93 @@
-import { observerScript } from './instagram-web';
+import { observerScript, type CapturedPost } from './instagram-web';
 
 export const TWITTER_HOME = 'https://x.com/';
+
+// Endpoint público dos tweets incorporados (o mesmo dos embeds em outros sites): responde sem login,
+// ao contrário da página do X, que pede login para ver muitos tweets na WebView.
+const SYNDICATION_URL = 'https://cdn.syndication.twimg.com/tweet-result';
+const SYNDICATION_TIMEOUT = 10000;
+
+type SyndicationMedia = {
+  type?: 'photo' | 'video' | 'animated_gif';
+  id_str?: string;
+  media_url_https?: string;
+  original_info?: { width?: number; height?: number };
+  video_info?: { duration_millis?: number; variants?: { content_type?: string; url?: string; bitrate?: number }[] };
+};
+
+type SyndicationTweet = {
+  __typename?: string;
+  id_str?: string;
+  text?: string;
+  user?: { screen_name?: string; name?: string };
+  mediaDetails?: SyndicationMedia[];
+};
+
+/** Token que o endpoint exige: derivado do próprio id, como faz o script de embed do X. */
+function syndicationToken(id: string) {
+  return ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+}
+
+/**
+ * Busca as mídias do tweet direto no endpoint público, sem abrir a página do X.
+ * Null quando o tweet não tem foto/vídeo baixável, é protegido ou foi removido.
+ */
+export async function fetchTweet(url: string, signal?: AbortSignal): Promise<CapturedPost | null> {
+  const id = tweetId(url);
+  if (!id) return null;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), SYNDICATION_TIMEOUT);
+  const onAbort = () => timeout.abort();
+  signal?.addEventListener('abort', onAbort);
+  try {
+    const res = await fetch(`${SYNDICATION_URL}?id=${id}&lang=pt&token=${syndicationToken(id)}`, { signal: timeout.signal });
+    if (!res.ok) {
+      console.log('[x] endpoint público respondeu', res.status, 'para o tweet', id);
+      return null;
+    }
+    const tweet = (await res.json()) as SyndicationTweet;
+    if (tweet.__typename !== 'Tweet' || !tweet.id_str) return null;
+    return tweetToPost(tweet);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    console.log('[x] falha no endpoint público para o tweet', id, e);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+function tweetToPost(tweet: SyndicationTweet): CapturedPost | null {
+  const items: CapturedPost['items'] = [];
+  for (const [i, m] of (tweet.mediaDetails ?? []).entries()) {
+    const pk = m.id_str ?? `${tweet.id_str}-${i}`;
+    const { width, height } = m.original_info ?? {};
+    if (m.type === 'photo') {
+      if (!m.media_url_https) return null;
+      // "orig": a foto no tamanho enviado, não a versão reduzida da linha do tempo.
+      items.push({ pk, image: `${m.media_url_https}?name=orig`, width, height });
+      continue;
+    }
+    // Vídeos e GIFs têm vários arquivos MP4: vale o de maior taxa de bits.
+    const best = (m.video_info?.variants ?? [])
+      .filter((v) => v.content_type === 'video/mp4' && v.url)
+      .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+    // Só streaming (HLS): sem arquivo para baixar, melhor não oferecer o post pela metade.
+    if (!best?.url) return null;
+    const millis = m.video_info?.duration_millis;
+    items.push({ pk, video: best.url, image: m.media_url_https, duration: millis ? millis / 1000 : undefined, width, height });
+  }
+  if (!items.length) return null;
+  return {
+    code: tweet.id_str!,
+    username: tweet.user?.screen_name,
+    fullName: tweet.user?.name,
+    // Sem o link "https://t.co/..." da mídia, que vem no fim do texto.
+    caption: (tweet.text ?? '').replace(/\s*https:\/\/t\.co\/\w+\s*$/, '').slice(0, 300),
+    items,
+  };
+}
 
 // `twitter.com` é o domínio antigo; o link pode ter `/photo/1`, `/video/1` e parâmetros (`?s=20`).
 // Sem usuário no caminho, o site usa `/i/status/<id>` (ou `/i/web/status/<id>`).

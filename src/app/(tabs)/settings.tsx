@@ -93,7 +93,7 @@ export default function SettingsScreen() {
       <Card>
         <Text style={[styles.label, { color: t.muted }]}>Abas na barra inferior</Text>
         <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8, lineHeight: 18 }}>
-          Esconder uma rede só tira a aba da barra; links dela colados em Baixar continuam funcionando.
+          Redes ligadas ganham aba própria na barra. As desligadas ficam juntas no botão “Mais”, e os links delas colados em Baixar continuam funcionando.
         </Text>
         {NETWORK_OPTIONS.map((n, i) => (
           <View

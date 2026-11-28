@@ -1,11 +1,11 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Avatar } from '@/components/avatar';
 import { DownloadList } from '@/components/download-list';
 import { Button } from '@/components/ui';
+import { ensureAvatar } from '@/lib/avatars';
 import { useHistory, type HistoryEntry } from '@/lib/history';
 import { INSTAGRAM_HOME } from '@/lib/instagram-web';
 import { recordVisit, useProfiles } from '@/lib/profiles';
@@ -24,7 +24,8 @@ export default function ProfileScreen() {
   const downloads = useHistory().filter((e) => belongsTo(e, username));
 
   useEffect(() => {
-    recordVisit(username);
+    // A visita põe o perfil na lista; só então a foto tem onde ser guardada.
+    recordVisit(username).then(() => ensureAvatar(username));
   }, [username]);
 
   function openInBrowser() {
@@ -41,13 +42,7 @@ export default function ProfileScreen() {
         emptyText="Abra o perfil no Instagram para encontrar posts, reels e stories para baixar."
         header={
           <View style={styles.identity}>
-            <View style={[styles.avatar, { backgroundColor: t.border }]}>
-              {saved?.avatar ? (
-                <Image source={{ uri: saved.avatar }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              ) : (
-                <Ionicons name="person" size={32} color={t.muted} />
-              )}
-            </View>
+            <Avatar uri={saved?.avatar} size={64} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.username, { color: t.text }]}>@{username}</Text>
               {saved?.fullName ? <Text style={{ color: t.muted, fontSize: 14 }}>{saved.fullName}</Text> : null}
@@ -65,6 +60,5 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  avatar: { width: 64, height: 64, borderRadius: 32, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   username: { fontSize: 17, fontWeight: '700' },
 });

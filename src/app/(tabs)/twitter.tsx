@@ -1,5 +1,5 @@
 import { SiteBrowser, type Site } from '@/components/site-browser';
-import { cachedTwitterPost, rememberTwitterPost } from '@/lib/post-cache';
+import { cachedTwitterPost, loadTwitterPost, rememberTwitterPost } from '@/lib/post-cache';
 import { extractTwitterUrl, TWITTER_HOME, TWITTER_OBSERVER_SCRIPT, tweetId } from '@/lib/twitter-web';
 
 const TWITTER: Site = {
@@ -11,6 +11,8 @@ const TWITTER: Site = {
   code: tweetId,
   cachedPost: cachedTwitterPost,
   rememberPost: rememberTwitterPost,
+  // A página do X pede login para muitos tweets: o endpoint público dos embeds não.
+  fetchPost: (url) => loadTwitterPost(url),
   // "Abrir no app" do site: o esquema `twitter://` já é barrado; estes são os caminhos por https.
   blockedUrl: /^https:\/\/(apps\.apple\.com|play\.google\.com|[\w-]+\.onelink\.me)/i,
 };

@@ -1,16 +1,26 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { usePathname } from 'expo-router';
 import { Tabs } from 'expo-router/tabs';
+import { Text } from 'react-native';
 
-import { useSettings, type SocialNetwork } from '@/lib/settings';
+import { MoreTabButton } from '@/components/more-tab-button';
+import { NETWORK_TABS } from '@/lib/network-tabs';
+import { useSettings } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
+
+// Tira o botão da barra sem esconder a rota. `href: null` não serve: no expo-router atual ele
+// marca a aba como oculta e redireciona para a aba inicial quem tenta abri-la.
+const NO_BUTTON = { tabBarButton: () => null, tabBarItemStyle: { display: 'none' } } as const;
 
 export default function TabsLayout() {
   const t = useTheme();
   const settings = useSettings();
-  // `href: null` tira a aba da barra, mas a rota continua acessível: colar um link
-  // do TikTok na aba Baixar ainda abre a tela do TikTok mesmo com a aba oculta.
-  const hiddenUnless = (network: SocialNetwork) =>
-    settings && !settings.visibleNetworks[network] ? { href: null } : {};
+  const pathname = usePathname();
+  // Redes desligadas em Ajustes saem da barra e vão para o menu do botão "Mais".
+  const hidden = settings ? NETWORK_TABS.filter((n) => !settings.visibleNetworks[n.network]) : [];
+  // Rede do menu aberta agora: o botão "Mais" mostra qual é, destacado como aba ativa.
+  const activeHidden = hidden.find((n) => n.href === pathname);
+  const moreColor = activeHidden ? t.accent : t.muted;
 
   return (
     <Tabs
@@ -31,40 +41,42 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size }) => <Ionicons name="download-outline" color={color as string} size={size} />,
         }}
       />
+      {NETWORK_TABS.map((n) => (
+        <Tabs.Screen
+          key={n.route}
+          name={n.route}
+          options={{
+            title: n.title,
+            headerShown: false,
+            ...(hidden.includes(n) ? NO_BUTTON : {}),
+            tabBarIcon: ({ color, size }) => <Ionicons name={n.icon} color={color as string} size={size} />,
+          }}
+        />
+      ))}
       <Tabs.Screen
-        name="browser"
+        name="more"
         options={{
-          title: 'Instagram',
-          headerShown: false,
-          ...hiddenUnless('instagram'),
-          tabBarIcon: ({ color, size }) => <Ionicons name="logo-instagram" color={color as string} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="threads"
-        options={{
-          title: 'Threads',
-          headerShown: false,
-          ...hiddenUnless('threads'),
-          tabBarIcon: ({ color, size }) => <Ionicons name="at" color={color as string} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="tiktok"
-        options={{
-          title: 'TikTok',
-          headerShown: false,
-          ...hiddenUnless('tiktok'),
-          tabBarIcon: ({ color, size }) => <Ionicons name="logo-tiktok" color={color as string} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="twitter"
-        options={{
-          title: 'X',
-          headerShown: false,
-          ...hiddenUnless('twitter'),
-          tabBarIcon: ({ color, size }) => <Ionicons name="logo-x" color={color as string} size={size} />,
+          title: 'Mais',
+          ...(hidden.length
+            ? {
+                tabBarButton: (props) => <MoreTabButton {...props} networks={hidden} />,
+                tabBarIcon: ({ size }) => (
+                  <Ionicons name={activeHidden?.icon ?? 'ellipsis-horizontal-circle-outline'} color={moreColor} size={size} />
+                ),
+                tabBarLabel: ({ position }) => (
+                  <Text
+                    numberOfLines={1}
+                    style={
+                      position === 'beside-icon'
+                        ? { color: moreColor, fontSize: 13, marginStart: 5 }
+                        : { color: moreColor, fontSize: 10, textAlign: 'center' }
+                    }
+                  >
+                    {activeHidden?.title ?? 'Mais'}
+                  </Text>
+                ),
+              }
+            : NO_BUTTON),
         }}
       />
       <Tabs.Screen

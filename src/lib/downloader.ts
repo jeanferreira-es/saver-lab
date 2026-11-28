@@ -63,8 +63,18 @@ export function startDownload(post: PostInfo, item: MediaItem): Promise<boolean>
   const key = entryKey(post, item);
   if (states[key]?.status === 'downloading') return Promise.resolve(true);
   setState(key, { status: 'downloading', bytesWritten: 0, totalBytes: null });
-  return downloadItem(post, item, (bytesWritten, totalBytes) =>
-    setState(key, { status: 'downloading', bytesWritten, totalBytes }),
+  let saved = false;
+  return downloadItem(
+    post,
+    item,
+    (bytesWritten, totalBytes) => {
+      if (!saved) setState(key, { status: 'downloading', bytesWritten, totalBytes });
+    },
+    // Arquivo salvo e no histórico: o download acabou, mesmo que a galeria ainda esteja em andamento.
+    () => {
+      saved = true;
+      setState(key, null);
+    },
   )
     .then(() => {
       setState(key, null);
@@ -72,9 +82,26 @@ export function startDownload(post: PostInfo, item: MediaItem): Promise<boolean>
     })
     .catch((error) => {
       console.log('[download] erro ao baixar item', key, error);
-      setState(key, { status: 'error', error });
-      return false;
+      if (!saved) setState(key, { status: 'error', error });
+      return saved;
     });
+}
+
+/** Rejeita se a promessa não terminar a tempo (ela continua rodando, só deixa de ser esperada). */
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -89,6 +116,7 @@ async function downloadItem(
   post: PostInfo,
   item: MediaItem,
   onProgress?: (bytesWritten: number, totalBytes: number | null) => void,
+  onSaved?: () => void,
 ): Promise<HistoryEntry> {
   const key = entryKey(post, item);
   const destination = new File(downloadsDir(), `${key}.${item.ext || 'mp4'}`);
@@ -119,13 +147,15 @@ async function downloadItem(
       createdAt: Date.now(),
     };
     await upsertEntry(entry);
+    onSaved?.();
 
     if ((await getSettings()).autoSaveToGallery) {
       try {
         await saveToGallery(entry);
         entry.savedToGallery = true;
-      } catch {
-        // Sem permissão: o arquivo continua disponível na aba Downloads.
+      } catch (e) {
+        // Sem permissão ou galeria indisponível: o arquivo continua disponível na aba Downloads.
+        console.log('[galeria] não salvou', key, e);
       }
     }
     return entry;
@@ -144,33 +174,49 @@ function volumeName(base: string, volume: number) {
 const currentVolume = new Map<string, number>();
 // Um item por vez: dois itens salvos juntos não podem criar o mesmo volume novo duas vezes.
 let galleryQueue: Promise<unknown> = Promise.resolve();
+// Um item que trava (ex.: pedido de permissão que nunca é respondido com o app em segundo plano)
+// não pode segurar a fila: depois deste tempo o próximo segue.
+const GALLERY_TIMEOUT = 20000;
+/** Limite de volumes procurados: evita um laço sem fim se a contagem de itens vier errada. */
+const MAX_VOLUMES = 100;
 
-/** Salva o item na galeria e devolve o nome do álbum onde ele ficou. */
-export function saveToGallery(entry: HistoryEntry): Promise<string> {
+/** Salva o item na galeria e devolve o nome do álbum onde ele ficou (null: fora de álbum). */
+export function saveToGallery(entry: HistoryEntry): Promise<string | null> {
   const run = galleryQueue.then(() => addToAlbum(entry));
-  galleryQueue = run.catch(() => {});
+  galleryQueue = withTimeout(run, GALLERY_TIMEOUT, 'Galeria demorou para responder.').catch(() => {});
   return run;
 }
 
-async function addToAlbum(entry: HistoryEntry): Promise<string> {
+async function addToAlbum(entry: HistoryEntry): Promise<string | null> {
   const { granted } = await requestPermissionsAsync(true);
   if (!granted) throw new Error('Permissão da galeria negada.');
 
   const base = tweetId(entry.postUrl) ? TWITTER_ALBUM_NAME : ALBUM_NAME;
-  for (let volume = currentVolume.get(base) ?? 0; ; volume++) {
-    const name = volumeName(base, volume);
-    const album = await Album.get(name);
-    if (!album) {
-      const asset = await Asset.create(entry.fileUri);
-      await Album.create(name, [asset]);
-    } else if ((await album.getAssetCount()) < ALBUM_LIMIT) {
-      await Asset.create(entry.fileUri, album);
-    } else {
-      continue;
+  let asset: Asset | null = null;
+  try {
+    for (let volume = currentVolume.get(base) ?? 0; volume < MAX_VOLUMES; volume++) {
+      const name = volumeName(base, volume);
+      const album = await Album.get(name);
+      if (!album) {
+        asset = await Asset.create(entry.fileUri);
+        await Album.create(name, [asset]);
+      } else if ((await album.getAssetCount()) < ALBUM_LIMIT) {
+        asset = await Asset.create(entry.fileUri, album);
+      } else {
+        continue;
+      }
+      currentVolume.set(base, volume);
+      await updateEntry(entry.key, { savedToGallery: true });
+      return name;
     }
-    currentVolume.set(base, volume);
+    throw new Error('Nenhum álbum com espaço.');
+  } catch (e) {
+    // Com acesso só de gravação (ou álbum inacessível), ler/contar álbuns falha: salva fora de
+    // álbum para o arquivo não ficar sem ir para a galeria.
+    console.log('[galeria] álbum indisponível, salvando fora dele', e);
+    if (!asset) await Asset.create(entry.fileUri);
     await updateEntry(entry.key, { savedToGallery: true });
-    return name;
+    return null;
   }
 }
 

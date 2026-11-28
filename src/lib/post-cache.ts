@@ -2,7 +2,7 @@ import type { MediaItem, PostInfo } from './api';
 import type { CapturedPost } from './instagram-web';
 import { THREADS_HOME, threadsCode } from './threads-web';
 import { TIKTOK_HOME, tiktokId } from './tiktok-web';
-import { TWITTER_HOME, tweetId } from './twitter-web';
+import { fetchTweet, TWITTER_HOME, tweetId } from './twitter-web';
 
 // O feed traz muitos posts: guarda só os mais recentes.
 const MAX = 300;
@@ -74,6 +74,16 @@ export function cachedTwitterPost(url: string | null | undefined): PostInfo | nu
   if (!post) return null;
   const link = post.username ? `${TWITTER_HOME}${post.username}/status/${post.code}` : `${TWITTER_HOME}i/status/${post.code}`;
   return toPostInfo(post, link, `twitter-${post.code}`);
+}
+
+/** Tweet já visto na aba X ou buscado no endpoint público; null se não tiver mídia baixável. */
+export async function loadTwitterPost(url: string, signal?: AbortSignal): Promise<PostInfo | null> {
+  const cached = cachedTwitterPost(url);
+  if (cached) return cached;
+  const post = await fetchTweet(url, signal);
+  if (!post) return null;
+  rememberTwitterPost(post);
+  return cachedTwitterPost(url);
 }
 
 function toPostInfo(post: CapturedPost, url: string, id: string): PostInfo {

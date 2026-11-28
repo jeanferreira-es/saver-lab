@@ -11,12 +11,12 @@ import { extractInstagramUrl, fetchInfo, type MediaItem, type PostInfo } from '@
 import { entryKey, startDownload, useDownloadStates, type DownloadState } from '@/lib/downloader';
 import { getEntry, useHistory } from '@/lib/history';
 import { parseStoryUrl, storyPageUrl } from '@/lib/instagram-web';
-import { cachedPost } from '@/lib/post-cache';
+import { cachedPost, loadTwitterPost } from '@/lib/post-cache';
 import { recordPost } from '@/lib/profiles';
 import { useTheme } from '@/lib/theme';
 import { extractThreadsUrl } from '@/lib/threads-web';
 import { extractTikTokUrl } from '@/lib/tiktok-web';
-import { extractTwitterUrl } from '@/lib/twitter-web';
+import { extractTwitterUrl, tweetId } from '@/lib/twitter-web';
 
 /** Link de post/reel/IGTV, a página de um story ou um post do Threads, do TikTok ou do X, se o texto tiver um. */
 function linkFrom(text: string) {
@@ -81,12 +81,32 @@ export default function DownloadScreen() {
       router.navigate({ pathname: '/tiktok', params: { url: tiktok, t: String(Date.now()) } });
       return;
     }
-    // O X também: o servidor não baixa dele, e a página já traz as URLs das mídias.
+    // O X não passa pelo servidor: as mídias vêm do endpoint público dos embeds. Se ele
+    // não resolver (tweet protegido, só para logados...), tenta pela página, na aba X.
     const twitter = extractTwitterUrl(raw);
     if (twitter) {
-      setInput('');
+      setInput(twitter);
       setClipboardUrl(null);
       setError(null);
+      setPost(null);
+      abort.current?.abort();
+      const controller = new AbortController();
+      abort.current = controller;
+      setLoading(true);
+      let info: PostInfo | null = null;
+      try {
+        info = await loadTwitterPost(twitter, controller.signal);
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      } finally {
+        if (abort.current === controller) setLoading(false);
+      }
+      if (controller.signal.aborted) return;
+      if (info) {
+        show(info);
+        return;
+      }
+      setInput('');
       router.navigate({ pathname: '/twitter', params: { url: twitter, t: String(Date.now()) } });
       return;
     }
@@ -114,18 +134,22 @@ export default function DownloadScreen() {
     try {
       // Post já visto na aba Navegar: baixa direto da CDN, sem o servidor.
       const info = cachedPost(url) ?? (await fetchInfo(url, abort.current.signal));
-      setPost(info);
       recordPost(info);
-      const [first] = info.items;
-      // Carrossel: já abre a escolha dos itens.
-      if (info.items.length > 1) setSelecting(true);
-      // Vídeo ou foto única: baixa direto, a menos que já esteja nos downloads.
-      else if (first && !getEntry(entryKey(info, first))) startDownload(info, first);
+      show(info);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(friendlyError(e));
     } finally {
       setLoading(false);
     }
+  }
+
+  function show(info: PostInfo) {
+    setPost(info);
+    const [first] = info.items;
+    // Carrossel: já abre a escolha dos itens.
+    if (info.items.length > 1) setSelecting(true);
+    // Vídeo ou foto única: baixa direto, a menos que já esteja nos downloads.
+    else if (first && !getEntry(entryKey(info, first))) startDownload(info, first);
   }
 
   async function paste() {
@@ -203,7 +227,8 @@ export default function DownloadScreen() {
           <View style={{ gap: 12 }}>
             <View style={styles.postHeader}>
               <View style={{ flex: 1 }}>
-                {post.username ? (
+                {/* O perfil aberto pela aba Perfis é do Instagram: um @ do X não tem para onde levar. */}
+                {post.username && !tweetId(post.url) ? (
                   <Pressable
                     onPress={() => router.push({ pathname: '/profile/[username]', params: { username: post.username! } })}
                     accessibilityRole="link"

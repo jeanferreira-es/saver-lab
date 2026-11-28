@@ -9,6 +9,7 @@ export type WebMessage =
   | { type: 'copy'; value: string }
   | { type: 'visible'; value: string | null }
   | { type: 'user-ids'; value: Record<string, string> }
+  | { type: 'avatars'; value: Record<string, string> }
   | { type: 'reel'; value: { key: string; reel: RawReel } }
   | { type: 'post'; value: CapturedPost }
   | { type: 'response'; id: string; status: number; body: string }
@@ -140,6 +141,9 @@ export function observerScript(visibleLink: string, { marker = '"username"', cap
   ${capture}
   var known = {};
   var found = null;
+  // Fotos de perfil dos usuários nos dados: o app guarda as dos perfis visitados.
+  var avatarsSent = {};
+  var avatars = null;
   function collect(v, depth) {
     if (!v || typeof v !== 'object' || depth > 60) return;
     if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) collect(v[i], depth + 1); return; }
@@ -148,6 +152,14 @@ export function observerScript(visibleLink: string, { marker = '"username"', cap
       known[v.username] = String(id);
       if (!found) { found = {}; setTimeout(function () { send('user-ids', found); found = null; }, 1000); }
       found[v.username] = String(id);
+    }
+    if (typeof v.username === 'string') {
+      var pic = (v.hd_profile_pic_url_info && v.hd_profile_pic_url_info.url) || v.profile_pic_url_hd || v.profile_pic_url;
+      if (typeof pic === 'string' && /^https:/.test(pic) && avatarsSent[v.username] !== pic) {
+        avatarsSent[v.username] = pic;
+        if (!avatars) { avatars = {}; setTimeout(function () { send('avatars', avatars); avatars = null; }, 1000); }
+        avatars[v.username] = pic;
+      }
     }
     captureSite(v);
     if (Array.isArray(v.items) && v.items.some(isStory)) captureReel(v);

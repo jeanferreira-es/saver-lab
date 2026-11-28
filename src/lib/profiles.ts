@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File } from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
 
 import type { PostInfo, ProfilePost } from './api';
@@ -10,7 +11,10 @@ const MAX_POSTS = 12;
 export type ProfileEntry = {
   username: string;
   fullName: string | null;
+  /** Foto do perfil: arquivo local (cópia baixada) ou, se a cópia falhou, a URL da CDN. */
   avatar: string | null;
+  /** Quando a foto foi salva: as fotos são renovadas de tempos em tempos. */
+  avatarAt?: number;
   /** Publicações já buscadas no app — usadas quando o Instagram não libera o feed. */
   posts: ProfilePost[];
   visitedAt: number;
@@ -78,7 +82,33 @@ export async function recordVisit(username: string, fullName?: string | null) {
   await visit(username, (p) => ({ ...p, fullName: p.fullName ?? fullName ?? null }));
 }
 
+/** Perfil salvo na lista; null se não estiver nela. */
+export function getProfile(username: string): ProfileEntry | null {
+  // O Instagram não diferencia maiúsculas no usuário; o que foi digitado na busca pode diferir.
+  const key = username.toLowerCase();
+  return entries.find((e) => e.username.toLowerCase() === key) ?? null;
+}
+
+/** Troca a foto de um perfil da lista sem mudar a ordem (não conta como visita). */
+export async function setAvatar(username: string, avatar: string) {
+  const profile = getProfile(username);
+  if (!profile) return;
+  entries = entries.map((e) => (e === profile ? { ...e, avatar, avatarAt: Date.now() } : e));
+  emit();
+  await persist();
+}
+
+/** Apaga a cópia local de uma foto de perfil (URLs remotas são ignoradas). */
+export function deleteAvatarFile(uri: string | null | undefined) {
+  if (!uri?.startsWith('file:')) return;
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch {}
+}
+
 export async function removeProfile(username: string) {
+  deleteAvatarFile(getProfile(username)?.avatar);
   entries = entries.filter((e) => e.username !== username);
   emit();
   await persist();

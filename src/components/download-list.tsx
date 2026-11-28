@@ -34,7 +34,7 @@ export function DownloadList({ entries, header, emptyTitle, emptyText }: Props) 
   async function toGallery(entry: HistoryEntry) {
     try {
       const album = await saveToGallery(entry);
-      Alert.alert('Pronto', `Salvo na galeria, no álbum "${album}".`);
+      Alert.alert('Pronto', album ? `Salvo na galeria, no álbum "${album}".` : 'Salvo na galeria.');
     } catch (e) {
       Alert.alert('Não foi possível salvar', (e as Error).message);
     }

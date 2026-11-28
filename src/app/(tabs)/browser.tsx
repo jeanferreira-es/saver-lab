@@ -17,6 +17,7 @@ import { InstagramBridge, type InstagramBridgeHandle } from '@/components/instag
 import { SelectItemsModal } from '@/components/select-items-modal';
 import { WebViewRefresh } from '@/components/webview-refresh';
 import { extractInstagramUrl, fetchInfo, type MediaItem } from '@/lib/api';
+import { rememberAvatars } from '@/lib/avatars';
 import { entryKey, startDownload } from '@/lib/downloader';
 import { getEntry } from '@/lib/history';
 import {
@@ -240,6 +241,7 @@ export default function BrowserScreen() {
         if (msg?.type === 'url') onUrl(msg.value);
         if (msg?.type === 'visible') onVisible(msg.value);
         if (msg?.type === 'user-ids') rememberUserIds(msg.value);
+        if (msg?.type === 'avatars') rememberAvatars(msg.value);
         if (msg?.type === 'post') rememberPost(msg.value);
         if (msg?.type === 'reel') {
           rememberReel(msg.value.key, msg.value.reel);

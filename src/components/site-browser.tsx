@@ -34,6 +34,8 @@ export type Site = {
   reloadToCapture?: boolean;
   /** Páginas https que tirariam o usuário do app (ex.: loja de aplicativos). */
   blockedUrl?: RegExp;
+  /** Busca o post sem depender da página (que pode pedir login); null para cair no fluxo da página. */
+  fetchPost?: (url: string) => Promise<PostInfo | null>;
 };
 
 export function SiteBrowser({ site }: { site: Site }) {
@@ -101,8 +103,13 @@ export function SiteBrowser({ site }: { site: Site }) {
   }
 
   /** Mídia única vai direto; carrossel abre a escolha. Post ainda sem dados é aberto para carregá-los. */
-  function download(url: string) {
-    const post = site.cachedPost(url);
+  async function download(url: string) {
+    let post = site.cachedPost(url);
+    if (!post && site.fetchPost) {
+      clearPending();
+      setGrab({ url, status: 'loading' });
+      post = await site.fetchPost(url).catch(() => null);
+    }
     if (!post) {
       const onPage = samePost(current, url) && !site.reloadToCapture;
       waitFor(url, onPage ? ON_PAGE_TIMEOUT : LOAD_TIMEOUT);
