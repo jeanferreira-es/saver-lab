@@ -9,6 +9,7 @@ import { SelectItemsModal } from '@/components/select-items-modal';
 import { Button, Card, formatBytes, formatDuration } from '@/components/ui';
 import { extractInstagramUrl, fetchInfo, type MediaItem, type PostInfo } from '@/lib/api';
 import { entryKey, startDownload, useDownloadStates, type DownloadState } from '@/lib/downloader';
+import { extractFacebookUrl } from '@/lib/facebook-web';
 import { getEntry, useHistory } from '@/lib/history';
 import { parseStoryUrl, storyPageUrl } from '@/lib/instagram-web';
 import { cachedPost, loadTwitterPost } from '@/lib/post-cache';
@@ -18,10 +19,17 @@ import { extractThreadsUrl } from '@/lib/threads-web';
 import { extractTikTokUrl } from '@/lib/tiktok-web';
 import { extractTwitterUrl, tweetId } from '@/lib/twitter-web';
 
-/** Link de post/reel/IGTV, a página de um story ou um post do Threads, do TikTok ou do X, se o texto tiver um. */
+/** Link de post/reel/IGTV, a página de um story ou um post do Threads, do TikTok, do X ou do Facebook, se o texto tiver um. */
 function linkFrom(text: string) {
   const story = parseStoryUrl(text);
-  return extractInstagramUrl(text) ?? (story ? storyPageUrl(story) : null) ?? extractThreadsUrl(text) ?? extractTikTokUrl(text) ?? extractTwitterUrl(text);
+  return (
+    extractInstagramUrl(text) ??
+    (story ? storyPageUrl(story) : null) ??
+    extractThreadsUrl(text) ??
+    extractTikTokUrl(text) ??
+    extractTwitterUrl(text) ??
+    extractFacebookUrl(text)
+  );
 }
 
 export default function DownloadScreen() {
@@ -81,6 +89,15 @@ export default function DownloadScreen() {
       router.navigate({ pathname: '/tiktok', params: { url: tiktok, t: String(Date.now()) } });
       return;
     }
+    // O Facebook também abre na aba dele: os arquivos vêm dos dados que a página carrega.
+    const facebook = extractFacebookUrl(raw);
+    if (facebook) {
+      setInput('');
+      setClipboardUrl(null);
+      setError(null);
+      router.navigate({ pathname: '/facebook', params: { url: facebook, t: String(Date.now()) } });
+      return;
+    }
     // O X não passa pelo servidor: as mídias vêm do endpoint público dos embeds. Se ele
     // não resolver (tweet protegido, só para logados...), tenta pela página, na aba X.
     const twitter = extractTwitterUrl(raw);
@@ -121,7 +138,7 @@ export default function DownloadScreen() {
     }
     const url = extractInstagramUrl(raw);
     if (!url) {
-      setError('Cole um link do Instagram (post, reel, IGTV ou story), um post do Threads, um vídeo do TikTok ou um post do X.');
+      setError('Cole um link do Instagram (post, reel, IGTV ou story), um post do Threads, um vídeo do TikTok, um post do X ou um vídeo, foto ou story do Facebook.');
       return;
     }
     setInput(url);
@@ -137,7 +154,12 @@ export default function DownloadScreen() {
       recordPost(info);
       show(info);
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError(friendlyError(e));
+      if ((e as Error).name === 'AbortError') return;
+      // O Instagram bloqueia o servidor de tempos em tempos (HTTP 429, pedido de login...): a aba
+      // Instagram abre o post com a sessão do celular e baixa com os dados que a página carregar.
+      console.log('[baixar] servidor falhou, abrindo na aba Instagram', url, e);
+      setInput('');
+      router.navigate({ pathname: '/browser', params: { url, t: String(Date.now()), download: '1' } });
     } finally {
       setLoading(false);
     }
@@ -203,7 +225,7 @@ export default function DownloadScreen() {
         ) : null}
 
         <Card>
-          <Text style={[styles.label, { color: t.muted }]}>Link do Instagram, Threads, TikTok ou X</Text>
+          <Text style={[styles.label, { color: t.muted }]}>Link do Instagram, Threads, TikTok, X ou Facebook</Text>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -334,7 +356,7 @@ export default function DownloadScreen() {
 
         {!post && !loading ? (
           <Text style={[styles.hint, { color: t.muted }]}>
-            No Instagram, no Threads, no TikTok ou no X, copie o link do post e volte para cá. Funciona com fotos, vídeos e carrosséis públicos.
+            No Instagram, no Threads, no TikTok, no X ou no Facebook, copie o link do post e volte para cá. Funciona com fotos, vídeos e carrosséis públicos.
           </Text>
         ) : null}
       </ScrollView>

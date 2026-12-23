@@ -29,7 +29,7 @@ class ClipboardActivity : Activity() {
     when {
       // Post: escolha dos itens por cima do app em uso, sem trazer o Saver Lab para frente.
       link != null && AppLink.isPost(link) -> OverlayActivity.open(this, link)
-      // Story, Threads, TikTok e X são baixados pela página do site: abre o app.
+      // Story, Threads, TikTok, X e Facebook são baixados pela página do site: abre o app.
       link != null && AppLink.open(this, link) -> Unit
       else -> Toast.makeText(this, "Nenhum link compatível copiado", Toast.LENGTH_SHORT).show()
     }

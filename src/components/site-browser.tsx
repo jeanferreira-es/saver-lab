@@ -1,6 +1,7 @@
+import Constants from 'expo-constants';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
@@ -34,14 +35,43 @@ export type Site = {
   reloadToCapture?: boolean;
   /** Páginas https que tirariam o usuário do app (ex.: loja de aplicativos). */
   blockedUrl?: RegExp;
+  /**
+   * Link sem id da mídia (post, link curto que não redireciona para ela): a primeira mídia que a página
+   * aberta carregar é a do link. Devolve o link dessa mídia, ou null para continuar esperando.
+   */
+  adoptPost?: (post: CapturedPost) => string | null;
   /** Busca o post sem depender da página (que pode pedir login); null para cair no fluxo da página. */
   fetchPost?: (url: string) => Promise<PostInfo | null>;
+  /**
+   * Apresenta a WebView como o navegador do aparelho. O Facebook recusa login quando o user agent
+   * diz que é uma WebView do Android (`; wv` e `Version/4.0`).
+   */
+  browserUserAgent?: boolean;
+  /** Links e pop-ups que abririam outra janela (ex.: etapas do login) abrem na mesma tela. */
+  singleWindow?: boolean;
 };
+
+let browserAgent: Promise<string | undefined> | null = null;
+
+/** User agent da WebView sem as marcas de WebView: fica igual ao do Chrome do próprio aparelho. */
+function browserUserAgent() {
+  browserAgent ??= Constants.getWebViewUserAgentAsync()
+    .then((ua) => ua?.replace(/; wv\)/, ')').replace(/ Version\/[\d.]+/, '') ?? undefined)
+    .catch(() => undefined);
+  return browserAgent;
+}
 
 export function SiteBrowser({ site }: { site: Site }) {
   const t = useTheme();
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
+  // Só o Android marca a WebView no user agent. `null`: ainda lendo; a WebView espera para não abrir
+  // o site (e o login) com o user agent errado.
+  const needsAgent = Boolean(site.browserUserAgent) && Platform.OS === 'android';
+  const [userAgent, setUserAgent] = useState<string | undefined | null>(needsAgent ? null : undefined);
+  useEffect(() => {
+    if (needsAgent) browserUserAgent().then(setUserAgent);
+  }, [needsAgent]);
   const webview = useRef<WebView<object>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -187,9 +217,14 @@ export function SiteBrowser({ site }: { site: Site }) {
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: t.bg }}>
       <WebViewRefresh refreshing={refreshing} onRefresh={refresh} enabled={atTop}>
+        {userAgent === null ? (
+          <View style={{ flex: 1 }} />
+        ) : (
         <WebView
           ref={webview}
           source={{ uri: initialUrl }}
+          userAgent={userAgent}
+          setSupportMultipleWindows={!site.singleWindow}
           sharedCookiesEnabled
           allowsBackForwardNavigationGestures
           // iOS tem o puxar para atualizar nativo; no Android vem do ScrollView em volta.
@@ -216,7 +251,12 @@ export function SiteBrowser({ site }: { site: Site }) {
             if (msg?.type === 'post') {
               site.rememberPost(msg.value);
               setCaptured((n) => n + 1);
-              if (pending.current && site.code(pending.current.url) === msg.value.code) download(pending.current.url);
+              if (pending.current) {
+                const code = site.code(pending.current.url);
+                const adopted = code ? null : site.adoptPost?.(msg.value);
+                if (code === msg.value.code) download(pending.current.url);
+                else if (adopted) download(adopted);
+              }
             }
             // "Copiar link" dentro do site: baixa na hora, sem passar pela área de transferência.
             if (msg?.type === 'copy') {
@@ -227,6 +267,7 @@ export function SiteBrowser({ site }: { site: Site }) {
           // Fundo nativo da WebView (branco por padrão) até a página pintar o primeiro quadro.
           style={{ flex: 1, backgroundColor: t.bg }}
         />
+        )}
       </WebViewRefresh>
 
       {loading ? (

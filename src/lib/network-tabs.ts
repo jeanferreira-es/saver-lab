@@ -5,8 +5,8 @@ import type { SocialNetwork } from './settings';
 export type NetworkTab = {
   network: SocialNetwork;
   /** Nome do arquivo da rota em `src/app/(tabs)/`. */
-  route: 'browser' | 'threads' | 'tiktok' | 'twitter';
-  href: '/browser' | '/threads' | '/tiktok' | '/twitter';
+  route: 'browser' | 'threads' | 'tiktok' | 'twitter' | 'facebook';
+  href: '/browser' | '/threads' | '/tiktok' | '/twitter' | '/facebook';
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
@@ -17,4 +17,5 @@ export const NETWORK_TABS: NetworkTab[] = [
   { network: 'threads', route: 'threads', href: '/threads', title: 'Threads', icon: 'at' },
   { network: 'tiktok', route: 'tiktok', href: '/tiktok', title: 'TikTok', icon: 'logo-tiktok' },
   { network: 'twitter', route: 'twitter', href: '/twitter', title: 'X', icon: 'logo-x' },
+  { network: 'facebook', route: 'facebook', href: '/facebook', title: 'Facebook', icon: 'logo-facebook' },
 ];

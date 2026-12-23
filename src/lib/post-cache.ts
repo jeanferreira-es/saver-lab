@@ -1,4 +1,5 @@
 import type { MediaItem, PostInfo } from './api';
+import { extractFacebookUrl, facebookId, facebookLink } from './facebook-web';
 import type { CapturedPost } from './instagram-web';
 import { THREADS_HOME, threadsCode } from './threads-web';
 import { TIKTOK_HOME, tiktokId } from './tiktok-web';
@@ -84,6 +85,22 @@ export async function loadTwitterPost(url: string, signal?: AbortSignal): Promis
   if (!post) return null;
   rememberTwitterPost(post);
   return cachedTwitterPost(url);
+}
+
+const facebookPosts = new Map<string, CapturedPost>();
+
+export function rememberFacebookPost(post: CapturedPost) {
+  facebookPosts.delete(post.code);
+  facebookPosts.set(post.code, post);
+  if (facebookPosts.size > MAX) facebookPosts.delete(facebookPosts.keys().next().value!);
+}
+
+export function cachedFacebookPost(url: string | null | undefined): PostInfo | null {
+  const id = facebookId(url);
+  const post = id ? facebookPosts.get(id) : undefined;
+  if (!post) return null;
+  const info = toPostInfo(post, facebookLink(post, extractFacebookUrl(url)), `facebook-${post.code}`);
+  return post.story ? { ...info, kind: 'story', title: 'Story' } : info;
 }
 
 function toPostInfo(post: CapturedPost, url: string, id: string): PostInfo {

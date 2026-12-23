@@ -18,6 +18,7 @@ const NETWORK_OPTIONS: { value: SocialNetwork; label: string; icon: keyof typeof
   { value: 'threads', label: 'Threads', icon: 'at' },
   { value: 'tiktok', label: 'TikTok', icon: 'logo-tiktok' },
   { value: 'twitter', label: 'X (Twitter)', icon: 'logo-x' },
+  { value: 'facebook', label: 'Facebook', icon: 'logo-facebook' },
 ];
 
 export default function SettingsScreen() {

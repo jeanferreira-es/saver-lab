@@ -84,8 +84,8 @@ export default function BrowserScreen() {
   // Puxar para atualizar (Android): só com a página no topo, senão rolar para cima recarregaria.
   const [atTop, setAtTop] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // Story aberto por outra tela (link compartilhado/copiado): baixa assim que o site carregar os dados dele.
-  const autoDownload = useRef<{ story: StoryTarget; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // Post ou story aberto por outra tela (link compartilhado/copiado): baixa assim que o site carregar os dados dele.
+  const autoDownload = useRef<{ url: string; story: StoryTarget | null; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   // Página pedida por outra tela (ex.: "Instagram" no perfil); `t` repete o pedido do mesmo link.
   const params = useLocalSearchParams<{ url?: string; t?: string; download?: string }>();
@@ -93,10 +93,10 @@ export default function BrowserScreen() {
   const [initialUrl] = useState(() => requested ?? INSTAGRAM_HOME);
   const handled = useRef<string | undefined>(undefined);
 
-  function waitAndDownload(story: StoryTarget) {
+  function waitAndDownload(url: string, story: StoryTarget | null) {
     if (autoDownload.current) clearTimeout(autoDownload.current.timer);
     // Se os dados do site não chegarem a tempo, a busca usa o plano B (consulta direta).
-    autoDownload.current = { story, timer: setTimeout(runAutoDownload, 8000) };
+    autoDownload.current = { url, story, timer: setTimeout(runAutoDownload, 8000) };
   }
 
   function runAutoDownload() {
@@ -104,7 +104,7 @@ export default function BrowserScreen() {
     if (!pending) return;
     clearTimeout(pending.timer);
     autoDownload.current = null;
-    download(pending.story.url, pending.story.mediaId);
+    download(pending.url, pending.story?.mediaId);
   }
 
   // Botão voltar do Android navega dentro da WebView enquanto houver histórico.
@@ -198,8 +198,13 @@ export default function BrowserScreen() {
     const firstLoad = handled.current === undefined && requested === initialUrl;
     handled.current = params.t;
     if (!firstLoad) webview.current?.injectJavaScript(`location.href = ${JSON.stringify(requested)}; true;`);
-    const story = params.download ? parseStoryUrl(requested) : null;
-    if (story) waitAndDownload(story);
+    if (params.download) {
+      // Post vindo da aba Baixar quando o servidor falhou: os dados chegam pela página, com a sessão.
+      const story = parseStoryUrl(requested);
+      const post = story ? null : extractInstagramUrl(requested);
+      if (story) waitAndDownload(story.url, story);
+      else if (post) waitAndDownload(post, null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requested, params.t]);
 
@@ -242,7 +247,11 @@ export default function BrowserScreen() {
         if (msg?.type === 'visible') onVisible(msg.value);
         if (msg?.type === 'user-ids') rememberUserIds(msg.value);
         if (msg?.type === 'avatars') rememberAvatars(msg.value);
-        if (msg?.type === 'post') rememberPost(msg.value);
+        if (msg?.type === 'post') {
+          rememberPost(msg.value);
+          const pending = autoDownload.current;
+          if (pending && !pending.story && cachedPost(pending.url)) runAutoDownload();
+        }
         if (msg?.type === 'reel') {
           rememberReel(msg.value.key, msg.value.reel);
           const pending = autoDownload.current?.story;

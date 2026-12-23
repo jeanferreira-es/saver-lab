@@ -6,7 +6,7 @@ const KEY = 'settings:v1';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
 /** Redes sociais que têm aba própria na barra inferior. */
-export type SocialNetwork = 'instagram' | 'threads' | 'tiktok' | 'twitter';
+export type SocialNetwork = 'instagram' | 'threads' | 'tiktok' | 'twitter' | 'facebook';
 
 export type Settings = {
   /** Quais redes aparecem como aba na barra inferior. */
@@ -20,7 +20,8 @@ export type Settings = {
 };
 
 const defaults: Settings = {
-  visibleNetworks: { instagram: true, threads: true, tiktok: true, twitter: true },
+  // O Facebook chega fora da barra (no botão "Mais"): com ele, as abas não caberiam bem na tela.
+  visibleNetworks: { instagram: true, threads: true, tiktok: true, twitter: true, facebook: false },
   autoSaveToGallery: true,
   floatingBubble: false,
   theme: 'system',

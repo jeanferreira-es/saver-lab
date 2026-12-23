@@ -34,7 +34,16 @@ export function parseWebMessage(data: string): WebMessage | null {
  * `marker` é um texto que só as respostas com dados úteis têm (evita analisar as demais) e
  * `capture` define `captureSite(v)`, chamada em cada objeto, para sites com outro formato de dados.
  */
-export function observerScript(visibleLink: string, { marker = '"username"', capture = 'function captureSite() {}' } = {}) {
+export function observerScript(
+  visibleLink: string,
+  {
+    marker = '"username"' as string | string[],
+    capture = 'function captureSite() {}',
+    /** Profundidade máxima da varredura: o Facebook aninha os dados bem mais que os outros sites. */
+    maxDepth = 60,
+  } = {},
+) {
+  const markers = Array.isArray(marker) ? marker : [marker];
   return `
 (function () {
   // Iframes (about:blank e afins) não são a página: reportariam a URL errada ao app.
@@ -145,7 +154,7 @@ export function observerScript(visibleLink: string, { marker = '"username"', cap
   var avatarsSent = {};
   var avatars = null;
   function collect(v, depth) {
-    if (!v || typeof v !== 'object' || depth > 60) return;
+    if (!v || typeof v !== 'object' || depth > ${maxDepth}) return;
     if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) collect(v[i], depth + 1); return; }
     var id = v.pk != null ? v.pk : v.id;
     if (typeof v.username === 'string' && id != null && /^[0-9]+$/.test(String(id)) && known[v.username] !== String(id)) {
@@ -168,9 +177,15 @@ export function observerScript(visibleLink: string, { marker = '"username"', cap
     for (var k in v) if (v[k] && typeof v[k] === 'object') collect(v[k], depth + 1);
   }
   function inspect(text) {
-    if (typeof text !== 'string' || text.indexOf(${JSON.stringify(marker)}) < 0) return;
-    // Algumas respostas vêm em várias linhas de JSON.
-    text.split('\\n').forEach(function (line) { try { collect(JSON.parse(line), 0); } catch (e) {} });
+    if (typeof text !== 'string') return;
+    var markers = ${JSON.stringify(markers)};
+    var useful = false;
+    for (var m = 0; m < markers.length; m++) if (text.indexOf(markers[m]) >= 0) { useful = true; break; }
+    if (!useful) return;
+    // Algumas respostas vêm em várias linhas de JSON; o Facebook ainda prefixa algumas com "for (;;);".
+    text.split('\\n').forEach(function (line) {
+      try { collect(JSON.parse(line.replace(/^for \\(;;\\);/, '')), 0); } catch (e) {}
+    });
   }
   var originalFetch = window.fetch;
   window.fetch = function () {
@@ -375,6 +390,8 @@ export type RawStoryItem = {
 /** Post como o script injetado o captura dos dados do site (ver `capturePost`). */
 export type CapturedPost = {
   code: string;
+  /** Story (Facebook): baixado pelo id do story, como os stories do Instagram. */
+  story?: boolean;
   username?: string;
   fullName?: string;
   caption?: string;
