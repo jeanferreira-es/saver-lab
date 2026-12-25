@@ -1,6 +1,7 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { DownloadList } from '@/components/download-list';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui';
 import { ensureAvatar } from '@/lib/avatars';
 import { useHistory, type HistoryEntry } from '@/lib/history';
 import { INSTAGRAM_HOME } from '@/lib/instagram-web';
-import { recordVisit, useProfiles } from '@/lib/profiles';
+import { recordVisit, setFavorite, useProfiles } from '@/lib/profiles';
 import { useTheme } from '@/lib/theme';
 
 /** Downloads antigos não guardam o usuário; neles `author` costuma ser o usuário. */
@@ -35,7 +36,26 @@ export default function ProfileScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: `@${username}` }} />
+      <Stack.Screen
+        options={{
+          title: `@${username}`,
+          headerRight: () => (
+            <Pressable
+              hitSlop={10}
+              onPress={() => setFavorite(username, !saved?.favorite)}
+              accessibilityRole="button"
+              accessibilityLabel={saved?.favorite ? 'Tirar dos favoritos' : 'Favoritar perfil'}
+              accessibilityState={{ selected: Boolean(saved?.favorite) }}
+            >
+              <Ionicons
+                name={saved?.favorite ? 'star' : 'star-outline'}
+                size={24}
+                color={saved?.favorite ? t.accent : t.text}
+              />
+            </Pressable>
+          ),
+        }}
+      />
       <DownloadList
         entries={downloads}
         emptyTitle="Nenhum download deste perfil"

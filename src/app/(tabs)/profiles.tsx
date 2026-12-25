@@ -1,22 +1,41 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { Button, EmptyState } from '@/components/ui';
 import { ensureAvatar } from '@/lib/avatars';
-import { removeProfile, useProfiles, type ProfileEntry } from '@/lib/profiles';
+import { removeProfile, setFavorite, useProfiles, type ProfileEntry } from '@/lib/profiles';
 import { loginAvailable, logout, useSession } from '@/lib/session';
 import { useTheme } from '@/lib/theme';
 
 const USERNAME = /^[\w.]{1,30}$/;
+
+type Filter = 'all' | 'favorites';
 
 export default function ProfilesScreen() {
   const t = useTheme();
   const profiles = useProfiles();
   const session = useSession();
   const [input, setInput] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+
+  // O campo de usuário também filtra a lista enquanto se digita (pelo @ ou pelo nome).
+  const query = input.trim().replace(/^@/, '').toLowerCase();
+  const matching = query
+    ? profiles.filter((p) => p.username.toLowerCase().includes(query) || p.fullName?.toLowerCase().includes(query))
+    : profiles;
+  const favorites = matching.filter((p) => p.favorite);
+  const recent = matching.filter((p) => !p.favorite);
+  const favoriteCount = profiles.filter((p) => p.favorite).length;
+  const sections =
+    filter === 'favorites'
+      ? [{ key: 'favorites', title: '', data: favorites }]
+      : [
+          { key: 'favorites', title: 'Favoritos', data: favorites },
+          { key: 'recent', title: 'Recentes', data: recent },
+        ].filter((section) => section.data.length);
 
   // Perfis sem foto (ou com a cópia antiga) buscam a deles, um por vez.
   useEffect(() => {
@@ -38,7 +57,8 @@ export default function ProfilesScreen() {
   }
 
   function confirmRemove(entry: ProfileEntry) {
-    Alert.alert(`Remover @${entry.username}?`, 'O perfil sai da lista de visitados.', [
+    const detail = entry.favorite ? 'O perfil sai da lista e dos favoritos.' : 'O perfil sai da lista de visitados.';
+    Alert.alert(`Remover @${entry.username}?`, detail, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Remover', style: 'destructive', onPress: () => removeProfile(entry.username) },
     ]);
@@ -63,9 +83,10 @@ export default function ProfilesScreen() {
   }
 
   return (
-    <FlatList
-      data={profiles}
+    <SectionList
+      sections={sections}
       keyExtractor={(p) => p.username}
+      stickySectionHeadersEnabled={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.list}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
@@ -100,14 +121,56 @@ export default function ProfilesScreen() {
             />
             <Button label="Abrir" icon="person-outline" onPress={submit} />
           </View>
+          {profiles.length ? (
+            <View style={[styles.segments, { borderColor: t.border }]} accessibilityRole="tablist">
+              {(
+                [
+                  { value: 'all', label: 'Todos' },
+                  { value: 'favorites', label: `Favoritos${favoriteCount ? ` (${favoriteCount})` : ''}` },
+                ] as const
+              ).map((o) => {
+                const active = filter === o.value;
+                return (
+                  <Pressable
+                    key={o.value}
+                    onPress={() => setFilter(o.value)}
+                    style={[styles.segment, active && { backgroundColor: t.accent }]}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                  >
+                    {o.value === 'favorites' ? (
+                      <Ionicons name="star" size={14} color={active ? t.accentText : t.muted} />
+                    ) : null}
+                    <Text style={{ color: active ? t.accentText : t.text, fontWeight: '600' }}>{o.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
       }
+      renderSectionHeader={({ section }) =>
+        section.title ? (
+          <Text style={[styles.sectionTitle, { color: t.muted }]}>{section.title}</Text>
+        ) : null
+      }
+      SectionSeparatorComponent={() => <View style={{ height: 10 }} />}
       ListEmptyComponent={
-        <EmptyState
-          icon="people-outline"
-          title="Nenhum perfil visitado"
-          text="Os autores do que você baixar e os perfis que abrir aparecem aqui, com os seus downloads."
-        />
+        query ? (
+          <EmptyState icon="search-outline" title="Nenhum perfil encontrado" text="Toque em Abrir para ver este perfil." />
+        ) : filter === 'favorites' ? (
+          <EmptyState
+            icon="star-outline"
+            title="Nenhum favorito"
+            text="Toque na estrela de um perfil para guardá-lo aqui. Favoritos não saem da lista."
+          />
+        ) : (
+          <EmptyState
+            icon="people-outline"
+            title="Nenhum perfil visitado"
+            text="Os autores do que você baixar e os perfis que abrir aparecem aqui, com os seus downloads."
+          />
+        )
       }
       renderItem={({ item }) => (
         <Pressable
@@ -127,6 +190,15 @@ export default function ProfilesScreen() {
               {[item.fullName, new Date(item.visitedAt).toLocaleDateString()].filter(Boolean).join(' · ')}
             </Text>
           </View>
+          <Pressable
+            hitSlop={10}
+            onPress={() => setFavorite(item.username, !item.favorite)}
+            accessibilityRole="button"
+            accessibilityLabel={item.favorite ? `Tirar @${item.username} dos favoritos` : `Favoritar @${item.username}`}
+            accessibilityState={{ selected: Boolean(item.favorite) }}
+          >
+            <Ionicons name={item.favorite ? 'star' : 'star-outline'} size={22} color={item.favorite ? t.accent : t.muted} />
+          </Pressable>
           <Ionicons name="chevron-forward" size={18} color={t.muted} />
         </Pressable>
       )}
@@ -145,6 +217,17 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  segments: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, padding: 3, gap: 3 },
+  segment: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  sectionTitle: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, marginLeft: 4 },
   input: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 15, minHeight: 48 },
   row: {
     flexDirection: 'row',

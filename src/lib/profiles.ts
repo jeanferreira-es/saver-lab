@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 import type { PostInfo, ProfilePost } from './api';
 
 const KEY = 'profiles:v1';
+/** Perfis recentes guardados; favoritos não contam e nunca saem da lista sozinhos. */
 const MAX_PROFILES = 30;
 const MAX_POSTS = 12;
 
@@ -18,6 +19,8 @@ export type ProfileEntry = {
   /** Publicações já buscadas no app — usadas quando o Instagram não libera o feed. */
   posts: ProfilePost[];
   visitedAt: number;
+  /** Marcado pelo usuário: fica numa seção própria da aba Perfis e não é descartado pelo limite. */
+  favorite?: boolean;
 };
 
 let entries: ProfileEntry[] = [];
@@ -44,6 +47,12 @@ export async function loadProfiles() {
   emit();
 }
 
+/** Mantém todos os favoritos e só os recentes mais novos entre os demais. */
+function trim(list: ProfileEntry[]) {
+  let recent = 0;
+  return list.filter((e) => e.favorite || ++recent <= MAX_PROFILES);
+}
+
 async function visit(username: string, patch: (current: ProfileEntry) => ProfileEntry) {
   const current = entries.find((e) => e.username === username) ?? {
     username,
@@ -53,7 +62,7 @@ async function visit(username: string, patch: (current: ProfileEntry) => Profile
     visitedAt: 0,
   };
   const next = { ...patch(current), visitedAt: Date.now() };
-  entries = [next, ...entries.filter((e) => e.username !== username)].slice(0, MAX_PROFILES);
+  entries = trim([next, ...entries.filter((e) => e.username !== username)]);
   emit();
   await persist();
 }
@@ -94,6 +103,21 @@ export async function setAvatar(username: string, avatar: string) {
   const profile = getProfile(username);
   if (!profile) return;
   entries = entries.map((e) => (e === profile ? { ...e, avatar, avatarAt: Date.now() } : e));
+  emit();
+  await persist();
+}
+
+/** Marca ou desmarca o perfil como favorito (sem mudar a ordem). Fora da lista, ele entra nela. */
+export async function setFavorite(username: string, favorite: boolean) {
+  const profile = getProfile(username);
+  if (profile) {
+    entries = entries.map((e) => (e === profile ? { ...e, favorite } : e));
+  } else if (favorite) {
+    entries = [{ username, fullName: null, avatar: null, posts: [], visitedAt: Date.now(), favorite }, ...entries];
+  } else {
+    return;
+  }
+  // Sem corte aqui: desmarcar um favorito antigo não o faz sumir na hora (sai na próxima visita, se passar do limite).
   emit();
   await persist();
 }
